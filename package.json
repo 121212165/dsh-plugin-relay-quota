@@ -27,6 +27,11 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "catalog": {
+      "category": "钱与用量",
+      "blurb": "查任意 OpenAI 兼容中转的余额/用量",
+      "entries": "`/quota` `quota_check`"
     }
   },
   "engines": {
