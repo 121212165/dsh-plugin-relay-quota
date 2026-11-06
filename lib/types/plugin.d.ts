@@ -22,37 +22,37 @@ export interface Config {
     /** remaining/limit at or below which the section injects a warning line */
     alertRatio: number;
 }
-export declare const Config: Schema<Schemastery.ObjectS<{
-    enabled: Schema<boolean, boolean>;
-    summaryPath: Schema<string, string>;
-    alertRatio: Schema<number, number>;
+export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
+    enabled: Schema<boolean, boolean, "defined">;
+    summaryPath: Schema<string, string, "plain">;
+    alertRatio: Schema<number, number, "defined">;
     providers: Schema<({
         name?: string | null;
         baseUrl?: string | null;
         apiKeyEnv?: string | null;
         listModels?: boolean | null;
-    } & import("@deepseek-ai/cosmokit").Dict)[], Schemastery.ObjectT<{
-        name: Schema<string, string>;
-        baseUrl: Schema<string, string>;
-        apiKeyEnv: Schema<string, string>;
-        listModels: Schema<boolean, boolean>;
-    }>[]>;
-}>, Schemastery.ObjectT<{
-    enabled: Schema<boolean, boolean>;
-    summaryPath: Schema<string, string>;
-    alertRatio: Schema<number, number>;
+    } & import("@deepseek-ai/cosmokit").Dict)[], Schemastery.ObjectT<NoInfer<{
+        name: Schema<string, string, "defined">;
+        baseUrl: Schema<string, string, "defined">;
+        apiKeyEnv: Schema<string, string, "defined">;
+        listModels: Schema<boolean, boolean, "defined">;
+    }>>[], "defined">;
+}>>, Schemastery.ObjectT<NoInfer<{
+    enabled: Schema<boolean, boolean, "defined">;
+    summaryPath: Schema<string, string, "plain">;
+    alertRatio: Schema<number, number, "defined">;
     providers: Schema<({
         name?: string | null;
         baseUrl?: string | null;
         apiKeyEnv?: string | null;
         listModels?: boolean | null;
-    } & import("@deepseek-ai/cosmokit").Dict)[], Schemastery.ObjectT<{
-        name: Schema<string, string>;
-        baseUrl: Schema<string, string>;
-        apiKeyEnv: Schema<string, string>;
-        listModels: Schema<boolean, boolean>;
-    }>[]>;
-}>>;
+    } & import("@deepseek-ai/cosmokit").Dict)[], Schemastery.ObjectT<NoInfer<{
+        name: Schema<string, string, "defined">;
+        baseUrl: Schema<string, string, "defined">;
+        apiKeyEnv: Schema<string, string, "defined">;
+        listModels: Schema<boolean, boolean, "defined">;
+    }>>[], "defined">;
+}>>, "plain">;
 export declare function apply(ctx: Context, config: Config): void;
 export declare function expandHome(path: string): string;
 //# sourceMappingURL=plugin.d.ts.map
