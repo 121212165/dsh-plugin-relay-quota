@@ -50,6 +50,9 @@ test('renderSectionAlert: quiet when healthy, loud at the line, silent when stal
   const stale = JSON.parse(fresh([{ name: 'main', limitMajor: 100, remainingMajor: 1 }]));
   (stale as { updatedAt: string }).updatedAt = new Date(NOW.getTime() - SUMMARY_MAX_AGE_MS - 1_000).toISOString();
   assert.equal(renderSectionAlert(stale, NOW, 0.1), '');
+  const future = JSON.parse(fresh([{ name: 'main', limitMajor: 100, remainingMajor: 1 }]));
+  (future as { updatedAt: string }).updatedAt = new Date(NOW.getTime() + 1_000).toISOString();
+  assert.equal(renderSectionAlert(future, NOW, 0.1), '');
   assert.equal(renderSectionAlert({ v: 2, updatedAt: NOW.toISOString(), providers: [] }, NOW, 0.1), '');
   assert.equal(renderSectionAlert('not json', NOW, 0.1), '');
   assert.equal(renderSectionAlert(null, NOW, 0.1), '');

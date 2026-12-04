@@ -93,7 +93,8 @@ export function renderSectionAlert(content: unknown, now: Date, alertRatio: numb
   const value = content as Record<string, unknown>;
   if (value.v !== 1) return '';
   if (typeof value.updatedAt !== 'string' || !Number.isFinite(Date.parse(value.updatedAt))) return '';
-  if (now.getTime() - Date.parse(value.updatedAt) > SUMMARY_MAX_AGE_MS) return '';
+  const updatedAt = Date.parse(value.updatedAt);
+  if (updatedAt > now.getTime() || now.getTime() - updatedAt > SUMMARY_MAX_AGE_MS) return '';
   if (!Array.isArray(value.providers) || !value.providers.length) return '';
   const alerts: string[] = [];
   for (const row of value.providers) {
