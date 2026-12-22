@@ -5,6 +5,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import Schema from '@deepseek-ai/schemastery';
+import { type QuotaReading } from './quota.ts';
 export declare const name = "relay-quota";
 export declare const inject: string[];
 export interface RelayProvider {
@@ -53,6 +54,10 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
         listModels: Schema<boolean, boolean, "defined">;
     }>>[], "defined">;
 }>>, "plain">;
+export declare function readProvider(provider: RelayProvider, timeoutMs?: number): Promise<{
+    text: string;
+    reading: QuotaReading | null;
+}>;
 export declare function apply(ctx: Context, config: Config): void;
 export declare function expandHome(path: string): string;
 //# sourceMappingURL=plugin.d.ts.map

@@ -48,16 +48,20 @@ export const Config = Schema.object({
   ).default([]),
 });
 
-async function fetchJson(url: string, key: string, signal: AbortSignal): Promise<unknown> {
-  const response = await fetch(url, { headers: { Authorization: `Bearer ${key}` }, signal });
+const REQUEST_TIMEOUT_MS = 15_000;
+const NO_PROVIDERS = '未配置任何中转。在 relay-quota.providers 里加一行。';
+
+async function fetchJson(url: string, key: string, timeoutMs: number): Promise<unknown> {
+  // Each request gets its own deadline: a slow subscription endpoint must not
+  // abort the usage request that follows it.
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(timeoutMs) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
 
-async function readProvider(provider: RelayProvider): Promise<{ text: string; reading: QuotaReading | null }> {
+export async function readProvider(provider: RelayProvider, timeoutMs = REQUEST_TIMEOUT_MS): Promise<{ text: string; reading: QuotaReading | null }> {
   const key = process.env[provider.apiKeyEnv]?.trim();
   if (!key) return { text: `${provider.name}: 环境变量 ${provider.apiKeyEnv} 未设置`, reading: null };
-  const signal = AbortSignal.timeout(15_000);
   // accept bases with or without the /v1 suffix; the billing surface lives under /v1
   const base = provider.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '');
   let limitMajor: number | null = null;
@@ -65,20 +69,20 @@ async function readProvider(provider: RelayProvider): Promise<{ text: string; re
   let models: string[] | undefined;
   const problems: string[] = [];
   try {
-    const subscription = await fetchJson(`${base}/v1/dashboard/billing/subscription`, key, signal);
+    const subscription = await fetchJson(`${base}/v1/dashboard/billing/subscription`, key, timeoutMs);
     limitMajor = parseSubscription(provider.name, subscription).limitMajor;
   } catch (error) {
     problems.push(error instanceof Error ? error.message : String(error));
   }
   try {
-    const usage = await fetchJson(`${base}/v1/dashboard/billing/usage`, key, signal);
+    const usage = await fetchJson(`${base}/v1/dashboard/billing/usage`, key, timeoutMs);
     usedMajor = parseUsage(provider.name, usage).usedMajor;
   } catch (error) {
     problems.push(error instanceof Error ? error.message : String(error));
   }
   if (provider.listModels) {
     try {
-      const list = (await fetchJson(`${base}/v1/models`, key, signal)) as { data?: { id?: unknown }[] };
+      const list = (await fetchJson(`${base}/v1/models`, key, timeoutMs)) as { data?: { id?: unknown }[] };
       models = (list.data ?? []).map((model) => String(model.id)).slice(0, 30);
     } catch {
       models = undefined;
@@ -98,10 +102,37 @@ export function apply(ctx: Context, config: Config): void {
   if (!Number.isFinite(config.alertRatio) || config.alertRatio < 0 || config.alertRatio > 1) {
     throw new TypeError('relay-quota: alertRatio must be between 0 and 1');
   }
+  if (!Array.isArray(config.providers)) {
+    throw new TypeError('relay-quota: providers must be an array');
+  }
+  const seenNames = new Set<string>();
+  config.providers.forEach((provider, index) => {
+    if (typeof provider !== 'object' || provider === null) {
+      throw new TypeError(`relay-quota: providers[${index}] must be an object`);
+    }
+    const name = typeof provider.name === 'string' ? provider.name.trim() : '';
+    if (!name) throw new TypeError(`relay-quota: providers[${index}].name must not be empty`);
+    if (seenNames.has(name)) throw new TypeError(`relay-quota: duplicate provider name "${name}"`);
+    seenNames.add(name);
+    const baseUrl = typeof provider.baseUrl === 'string' ? provider.baseUrl.trim() : '';
+    let parsed: URL;
+    try {
+      parsed = new URL(baseUrl);
+    } catch {
+      throw new TypeError(`relay-quota: providers[${index}].baseUrl must be an http(s) URL`);
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new TypeError(`relay-quota: providers[${index}].baseUrl must be an http(s) URL`);
+    }
+    if (typeof provider.apiKeyEnv !== 'string' || !provider.apiKeyEnv.trim()) {
+      throw new TypeError(`relay-quota: providers[${index}].apiKeyEnv must not be empty`);
+    }
+  });
   // tools/commands stay registered even with zero providers: a missing
   // configuration should answer "not configured", not make the tool vanish
 
-  const summaryPath = config.summaryPath ? expandHome(config.summaryPath) : join(homedir(), '.dsh', 'relay-quota', 'summary.json');
+  const rawSummaryPath = typeof config.summaryPath === 'string' ? config.summaryPath.trim() : '';
+  const summaryPath = rawSummaryPath ? expandHome(rawSummaryPath) : join(homedir(), '.dsh', 'relay-quota', 'summary.json');
 
   const writeAtomic = (dest: string, content: string): void => {
     mkdirSync(dirname(dest), { recursive: true });
@@ -138,11 +169,14 @@ export function apply(ctx: Context, config: Config): void {
   ctx.commands.register({
     name: 'quota',
     description: '查询所有已配置中转的余额与用量',
-    handler: async () => {
-      const results = await Promise.allSettled(config.providers.map(readProvider));
+    handler: async ({ rawInput }: { rawInput?: unknown } = {}) => {
+      if (String(rawInput ?? '').trim()) {
+        return { kind: 'error', text: '用法：/quota（不接受参数）' };
+      }
+      const results = await Promise.allSettled(config.providers.map((provider) => readProvider(provider)));
       await publish(results);
       const lines = results.map((result) => (result.status === 'fulfilled' ? result.value.text : `中转查询失败：${String(result.reason)}`));
-      return { kind: 'success', text: lines.length ? lines.join('\n') : '未配置任何中转。在 relay-quota.providers 里加一行。' };
+      return { kind: 'success', text: lines.length ? lines.join('\n') : NO_PROVIDERS };
     },
   });
 
@@ -163,8 +197,9 @@ export function apply(ctx: Context, config: Config): void {
         rawInput: value,
       }),
       async execute() {
-        const results = await Promise.allSettled(config.providers.map(readProvider));
+        const results = await Promise.allSettled(config.providers.map((provider) => readProvider(provider)));
         await publish(results);
+        if (!results.length) return NO_PROVIDERS;
         return results.map((result) => (result.status === 'fulfilled' ? result.value.text : `中转查询失败：${String(result.reason)}`)).join('\n');
       },
     }),
@@ -174,5 +209,7 @@ export function apply(ctx: Context, config: Config): void {
 }
 
 export function expandHome(path: string): string {
-  return path.startsWith('~') ? join(homedir(), path.slice(1)) : path;
+  if (path === '~') return homedir();
+  if (path.startsWith('~/') || path.startsWith('~\\')) return join(homedir(), path.slice(2));
+  return path;
 }

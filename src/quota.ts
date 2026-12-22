@@ -30,8 +30,9 @@ export function parseSubscription(_provider: string, payload: unknown): { limitM
   const hard = (payload as SubscriptionPayload).hard_limit_usd;
   const soft = (payload as SubscriptionPayload).soft_limit_usd;
   const system = (payload as SubscriptionPayload).system_hard_limit_usd;
-  const candidates = [hard, soft, system].filter((value): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0);
-  // a 1e8 sentinel is the "no real limit" default across relays; report it as unlimited
+  // a present 0 is a real zero-dollar limit (exhausted), not a missing field;
+  // only a 1e8 sentinel is the "no real limit" default across relays
+  const candidates = [hard, soft, system].filter((value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0);
   const limit = candidates.length ? Math.min(...candidates) : null;
   return { limitMajor: limit !== null && limit >= 1e7 ? null : limit };
 }
@@ -55,13 +56,13 @@ export function renderBar(share: number, width = 24): string {
 }
 
 export function renderReading(reading: QuotaReading): string {
-  const usd = (value: number | null): string => (value === null ? '?' : `$${value.toFixed(2)}`);
+  const usd = (value: number | null): string => (value === null ? '?' : value < 0 ? `-$${Math.abs(value).toFixed(2)}` : `$${value.toFixed(2)}`);
   const used = reading.usedMajor ?? 0;
   const limit = reading.limitMajor;
   const share = limit !== null && limit > 0 ? used / limit : 0;
   const head = `${reading.provider}: 已用 ${usd(reading.usedMajor)} / ${limit === null ? '无上限' : usd(limit)} · 剩余 ${usd(reading.remainingMajor)}`;
   if (limit === null) return head;
-  const state = reading.remainingMajor !== null && reading.remainingMajor <= 0 ? ' ❌ 已耗尽' : share > 0.9 ? ' ⚠ 低于10%' : '';
+  const state = limit === 0 || (reading.remainingMajor !== null && reading.remainingMajor <= 0) ? ' ❌ 已耗尽' : share > 0.9 ? ' ⚠ 低于10%' : '';
   return `${head}\n  ${renderBar(share)} ${Math.round(share * 100)}%${state}`;
 }
 

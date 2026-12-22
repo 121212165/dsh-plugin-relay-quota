@@ -3,7 +3,7 @@
 > 🧩 **dsh 插件家族**（22 件）：总目录 **[dsh-plugin-family](https://github.com/121212165/dsh-plugin-family)** ｜ 明星插件：**[ide-hub](https://github.com/121212165/dsh-plugin-ide-hub)** 跨 IDE 统一管理 · **[task-forge](https://github.com/121212165/dsh-plugin-task-forge)** 跨窗口无损交接 · **[quota](https://github.com/121212165/dsh-plugin-quota)** 实时用量仪表
 
 
-**EN** · Reads remaining quota and usage straight from any OpenAI-compatible relay's billing surface (new-api style) via `/quota` or the `quota_check` tool, handling the 1e8 unlimited sentinel and cent→currency conversion. · endpoint shapes verified with curl against a real relay · parsing and rendering under test · plugin itself not live-mounted.
+**EN** · Reads remaining quota and usage straight from any OpenAI-compatible relay's billing surface (new-api style) via `/quota` or the `quota_check` tool, handling the 1e8 unlimited sentinel and cent→currency conversion. · endpoint shapes verified with curl against a real relay · parsing and rendering under test · live-mounted and verified on DSH 0.2.2-rc.1.
 
 DeepSeek Harness (dsh) 插件：查询任意 OpenAI 兼容中转（new-api / one-api / OpenAI legacy billing 形状）的余额与用量。`/quota` 一次看所有已配置中转，agent 也能通过 `quota_check` 工具自己查。
 
@@ -36,6 +36,8 @@ DeepSeek Harness (dsh) 插件：查询任意 OpenAI 兼容中转（new-api / one
             listModels: true
 ```
 
+配置校验：`providers[].name` 非空且唯一、`baseUrl` 必须是 http(s) URL、`apiKeyEnv` 非空；`alertRatio` 必须在 0–1。`/quota` 不接受参数（`/quota foo` 返回用法错误）。`hard_limit_usd: 0` 视为真实的 $0 上限并标记已耗尽，只有 ≥1e7 的哨兵值才当作“无上限”。
+
 ## 安装
 
 三步，实测于 `@deepseek-ai/dsh@0.1.7-alpha.1`（需 `pnpm` 在 PATH 上）：
@@ -56,5 +58,5 @@ dsh plugin --profile web add github:121212165/dsh-plugin-relay-quota
 ## 验证状态
 
 - 端点形状已对真实 new-api 中转用 curl 验证（含 1e8 哨兵、美分换算）。
-- 纯函数解析/渲染有 node --test 测试；host 接线与其他已 mount 验证的同系列插件同构。
-- 未在运行中的 dsh 里 live mount 验证本插件自身。
+- 纯函数解析/渲染有 `node --test` 测试（17/17 通过，含配置校验、`~foo` 不展开、慢 subscription 不中断 usage 请求）。
+- 已在真实 `@deepseek-ai/dsh@0.2.2-rc.1` 隔离 profile 中 live mount 验证：`/quota`、`quota_check` 工具、`summary.json` 告警注入、无价目/无 key/HTTP 500/超时降级均按预期。
