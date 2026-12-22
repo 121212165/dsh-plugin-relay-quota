@@ -210,6 +210,7 @@ export function apply(ctx: Context, config: Config): void {
 
 export function expandHome(path: string): string {
   if (path === '~') return homedir();
-  if (path.startsWith('~/') || path.startsWith('~\\')) return join(homedir(), path.slice(2));
+  if (path.startsWith('~/')) return join(homedir(), path.slice(2));
+  if (path.startsWith('~\\')) return join(homedir(), path.slice(2).replace(/\\/g, '/'));
   return path;
 }
