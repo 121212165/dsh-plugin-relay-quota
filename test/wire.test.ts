@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import http from 'node:http';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
@@ -109,9 +109,56 @@ test('zero providers: /quota answers "not configured" and the section stays quie
   const output = (await bag.command('quota')!.handler()) as { kind: string; text: string };
   assert.ok(output.text.includes('未配置任何中转'), `text: ${output.text}`);
   assert.ok(existsSync(summaryPath), 'summary contract published even with zero providers');
+  const toolText = await bag.tool('quota_check')!.execute({});
+  assert.equal(toolText, '未配置任何中转。在 relay-quota.providers 里加一行。');
+
+  const withArgs = (await bag.command('quota')!.handler({ rawInput: 'foo' })) as { kind: string; text: string };
+  assert.equal(withArgs.kind, 'error');
+  assert.ok(withArgs.text.includes('不接受参数'), withArgs.text);
 
   const mocked = bag.section('relay-quota')!;
   assert.equal(mocked.text(), '');
+});
+
+test('config validation rejects empty/duplicate providers and non-http base URLs', async () => {
+  const { apply } = (await import('../src/plugin.ts')) as unknown as { apply: Apply };
+  const base = { enabled: true, alertRatio: 0.1, summaryPath: join(tmpdir(), 'relay-unused.json') };
+  const good = { name: 'ok', baseUrl: 'http://127.0.0.1:1/v1', apiKeyEnv: 'WIRE_TEST_KEY', listModels: false };
+  assert.throws(() => apply(makeCtx().ctx, { ...base, providers: [{ ...good, name: ' ' }] }), /name must not be empty/);
+  assert.throws(() => apply(makeCtx().ctx, { ...base, providers: [good, { ...good }] }), /duplicate provider name/);
+  assert.throws(() => apply(makeCtx().ctx, { ...base, providers: [{ ...good, baseUrl: 'ftp://relay' }] }), /must be an http\(s\) URL/);
+  assert.throws(() => apply(makeCtx().ctx, { ...base, providers: [{ ...good, baseUrl: 'not a url' }] }), /must be an http\(s\) URL/);
+  assert.throws(() => apply(makeCtx().ctx, { ...base, providers: [{ ...good, apiKeyEnv: ' ' }] }), /apiKeyEnv must not be empty/);
+});
+
+test('expandHome only expands ~, ~/ and ~\\; ~foo stays literal', async () => {
+  const { expandHome } = (await import('../src/plugin.ts')) as unknown as { expandHome: (path: string) => string };
+  assert.equal(expandHome('~'), homedir());
+  assert.equal(expandHome('~/relay/summary.json'), join(homedir(), 'relay', 'summary.json'));
+  assert.equal(expandHome('~\\relay\\summary.json'), join(homedir(), 'relay', 'summary.json'));
+  assert.equal(expandHome('~foo/summary.json'), '~foo/summary.json');
+});
+
+test('a slow subscription timeout does not abort the usage request', async () => {
+  const server = http.createServer((req: IncomingMessage, res: ServerResponse) => {
+    if ((req.url ?? '').includes('/subscription')) {
+      setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ hard_limit_usd: 50 }));
+      }, 400);
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ total_usage: 500 }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  const port = typeof address === 'object' && address !== null ? address.port : 0;
+  process.env.WIRE_TEST_KEY = 'test-key';
+  const { readProvider } = (await import('../src/plugin.ts')) as unknown as { readProvider: (provider: Record<string, unknown>, timeoutMs?: number) => Promise<{ text: string }> };
+  const result = await readProvider({ name: 'slow', baseUrl: `http://127.0.0.1:${port}/v1`, apiKeyEnv: 'WIRE_TEST_KEY', listModels: false }, 150);
+  assert.ok(result.text.includes('slow: 已用 $5.00 / 无上限'), `usage survives the subscription timeout: ${result.text}`);
 });
 
 test('one good relay + one broken relay: /quota reads both, publishes the contract, models listed', async () => {

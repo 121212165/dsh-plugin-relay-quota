@@ -8,6 +8,17 @@ test('subscription picks the smallest positive limit and treats 1e8 sentinels as
   assert.equal(parseSubscription('r', { hard_limit_usd: 100_000_000, soft_limit_usd: 100_000_000 }).limitMajor, null);
   assert.equal(parseSubscription('r', {}).limitMajor, null);
   assert.equal(parseSubscription('r', 'garbage').limitMajor, null);
+  assert.equal(parseSubscription('r', { hard_limit_usd: -1 }).limitMajor, null);
+});
+
+test('a present zero limit stays zero and renders as exhausted, not unlimited', () => {
+  assert.equal(parseSubscription('r', { hard_limit_usd: 0 }).limitMajor, 0);
+  assert.equal(parseSubscription('r', { hard_limit_usd: 0, soft_limit_usd: 100_000_000 }).limitMajor, 0);
+  const text = renderReading(composeReading('zero', 0, 5));
+  assert.ok(text.includes('已用 $5.00 / $0.00'), text);
+  assert.ok(text.includes('剩余 -$5.00'), text);
+  assert.ok(text.includes('已耗尽'), text);
+  assert.ok(!text.includes('无上限'), text);
 });
 
 test('usage converts legacy cents to major units and rejects junk', () => {
